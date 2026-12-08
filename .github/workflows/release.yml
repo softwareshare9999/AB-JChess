@@ -130,19 +130,31 @@ jobs:
 
   package:
     name: Package binaries
-    # `macos` is deliberately absent: it is best effort (see above), so packaging must not wait
-    # for a runner that GitHub may not hand out.
-    needs: [linux, windows, android]
+    # Packages whatever the platform jobs produced. `always()` runs this job even when a platform
+    # failed, was cancelled (a macOS runner that never arrives is cancelled after ~15 min) or was
+    # skipped, so one broken platform cannot take the whole release down; `!cancelled()` keeps it
+    # from packaging a run that a newer push superseded. `download-artifact` without `name`
+    # collects every artifact of the run and `merge-multiple` flattens them, so a platform that
+    # failed simply contributes no file to the zip.
+    needs: [linux, windows, android, macos]
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
 
+      # Fails only when no platform produced anything, which is the one case where there is
+      # nothing to package.
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: List packaged binaries
+        run: |
+          ls -la dist
+          test -n "$(find dist -maxdepth 1 -type f -name 'abjchess-*' -print -quit)"
 
       - name: Download NNUE weights
         run: bash .github/scripts/fetch_nnue.sh dist
@@ -195,6 +207,9 @@ jobs:
             The macOS binary is built on a GitHub-hosted macOS runner, which is sometimes
             unavailable; if this release has no `abjchess-macos`, re-run the `macOS universal`
             job from the Actions tab of that run and it joins this release's artifacts.
+
+            Only the binaries that built are included: a platform whose build failed is simply
+            absent from this package, and its job can be re-run from the Actions tab.
 
             Put `${{ env.NNUE_NAME }}` next to the executable. `bench` prints
             `Nodes searched: 45835`.
