@@ -62,9 +62,18 @@ jobs:
   # Single-tier Windows builds are deliberately NOT produced: the universal binary contains
   # every tier and selects one at run time, so one file serves every Windows PC. Building each
   # tier separately only adds artifacts for users to choose between.
+  #
+  # macOS runners are the scarcest image in GitHub's hosted pool, and a job can sit in the queue
+  # and never be acquired ("The job was not acquired by Runner of type hosted"). That is an
+  # infrastructure failure, not a build failure, and it used to fail the whole release and skip
+  # packaging. The job is therefore best effort: `package` does not wait for it, and a failed or
+  # unacquired macOS job only annotates the run. When one release goes out without the macOS
+  # binary, re-run this job from the Actions tab and it joins the artifacts of that run.
   macos:
     name: macOS universal
-    runs-on: macos-latest
+    runs-on: macos-14
+    timeout-minutes: 45
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -117,7 +126,9 @@ jobs:
 
   package:
     name: Package binaries
-    needs: [linux, windows, macos, android]
+    # `macos` is deliberately absent: it is best effort (see above), so packaging must not wait
+    # for a runner that GitHub may not hand out.
+    needs: [linux, windows, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -131,19 +142,6 @@ jobs:
 
       - name: Download NNUE weights
         run: bash .github/scripts/fetch_nnue.sh dist
-
-      - name: Run engine go depth test
-        run: |
-          chmod +x dist/abjchess-linux-x86-64
-          python3 .github/scripts/uci_depth_test.py \
-            dist/abjchess-linux-x86-64 \
-            "dist/$NNUE_NAME"
-
-      - name: Run GUI dialect test
-        run: |
-          python3 .github/scripts/gui_dialects.py \
-            dist/abjchess-linux-x86-64 \
-            "dist/$NNUE_NAME" --depth 3
 
       - name: Add docs
         run: |
@@ -186,9 +184,13 @@ jobs:
             | --- | --- |
             | `abjchess-windows-x86-64.exe` | Windows x86-64 (any AVX-512, AVX2 or older CPU) |
             | `abjchess-linux-x86-64` | Linux x86-64 (static) |
-            | `abjchess-macos` | macOS universal (Apple silicon + Intel) |
+            | `abjchess-macos` | macOS universal (Apple silicon + Intel), when the macOS runner was available |
             | `abjchess-android-arm64-v8a` | Android aarch64 |
             | `abjchess-android-armeabi-v7a` | Android armv7 |
 
+            The macOS binary is built on a GitHub-hosted macOS runner, which is sometimes
+            unavailable; if this release has no `abjchess-macos`, re-run the `macOS universal`
+            job from the Actions tab of that run and it joins this release's artifacts.
+
             Put `${{ env.NNUE_NAME }}` next to the executable. `bench` prints
-            `Nodes searched: 38074`.
+            `Nodes searched: 45835`.

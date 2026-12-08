@@ -34,7 +34,7 @@ Put the network next to the executable (its default `EvalFile` name) or set it e
 setoption name EvalFile value /path/to/abjchess-20261030.nnue
 ```
 
-`bench` on the reference binary prints `Nodes searched: 43125`.
+`bench` on the reference binary prints `Nodes searched: 45835`.
 
 ## 内容
 
@@ -63,7 +63,7 @@ position fen <FEN>
 go movetime 5000
 ```
 
-FEN 采用 Pikafish 揭棋分支的格式（`X`/`x` 表示暗子）。验证：`bench` 应输出 `Nodes searched: 43125`。
+FEN 采用 Pikafish 揭棋分支的格式（`X`/`x` 表示暗子）。验证：`bench` 应输出 `Nodes searched: 45835`。
 
 > 发布包 AB-JChess-20261031 中的可执行文件由本源码编译，文件名为 `abjchess-*`，强制档位的环境变量为 `ABJ_TIER`。
 

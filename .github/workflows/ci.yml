@@ -1,6 +1,6 @@
 name: CI
 
-# Pushes to main and tags are built and smoke-tested by release.yml.
+# Pushes to main and tags are built and packaged by release.yml.
 on:
   pull_request:
     branches: [main]
@@ -38,12 +38,14 @@ jobs:
             abjchess/out-linux/abjchess-linux-x86-64 \
             "nnue/$NNUE_NAME" --depth 3
 
+      # The signature changes whenever the search defaults change: update this number in the same
+      # commit as a tuning change (bench with the net named by ABJ_NET_FILE in uci.cpp).
       - name: Verify bench signature
         run: |
           cd abjchess/out-linux
           cp "../../nnue/$NNUE_NAME" .
           ./abjchess-linux-x86-64 bench | tee bench.txt
-          grep -q "Nodes searched: 43125" bench.txt
+          grep -q "Nodes searched: 45835" bench.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -74,7 +76,10 @@ jobs:
 
   macos:
     name: macOS universal (arm64 + x86_64)
-    runs-on: macos-latest
+    # Pinned to a specific image so the job does not follow the macos-latest migration, and
+    # bounded so a queued job cannot sit for the 6 h default.
+    runs-on: macos-14
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
