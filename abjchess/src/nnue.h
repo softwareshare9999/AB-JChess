@@ -123,4 +123,10 @@ void update(const Accumulator& prev, Accumulator& next, const Dirty& d, unsigned
 Value evaluate(const Accumulator& acc, Color stm);
 Value evaluate(const Position& pos);  // full refresh; for tools and the root
 
+// evaluate() carries the 80-ply damping (hNN::runtime_value), so a value from it cannot be reused at another
+// no-capture count. The transposition table's key does not hold that count: the search therefore keeps
+// evaluate_base(), the value before the damping, and gets the value at the node's own count with value_at().
+int evaluate_base(const Accumulator& acc, Color stm);
+Value value_at(int base, int noCapture);
+
 }  // namespace jq::nnue

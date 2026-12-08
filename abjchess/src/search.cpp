@@ -52,18 +52,18 @@ namespace {
 
 // ---- tunables ----------------------------------------------------------------------------
 int P_ChanceK = 430;     // logistic scale used to average chance outcomes in expected-score space
-int P_RfpMargin = 90;
-int P_RfpDepth = 7;
+int P_RfpMargin = 94;
+int P_RfpDepth = 5;
 int P_NullBase = 3;
-int P_NullDiv = 200;
-int P_FutBase = 100;
-int P_FutMul = 120;
-int P_LmpBase = 3;
+int P_NullDiv = 179;
+int P_FutBase = 99;
+int P_FutMul = 116;
+int P_LmpBase = 2;
 int P_LmrBase = 50;      // /100
-int P_LmrDiv = 220;      // /100
-int P_AspDelta = 30;
+int P_LmrDiv = 241;      // /100
+int P_AspDelta = 31;
 int P_QsDarkPly = 4;     // deepest quiescence ply at which face-down movers may capture
-int P_HistDiv = 8192;
+int P_HistDiv = 7292;
 int P_DeltaMargin = 200;
 int P_BadCapMargin = 50;
 int P_ChanceMode = 1;        // 0 = exact Star1 windows, 1 = parent-window probes averaged
@@ -75,9 +75,9 @@ int P_ChanceRed = 0;          // depth reduction for the non-representative outc
 int P_SeDepth = 0;            // singular extension of the TT move from this depth (0 = off)
 int P_SeMargin = 16;          // singular beta = ttValue - SeMargin * depth / 8
 int P_HistPrune = 0;          // prune late quiets at depth <= 3 with history < -HistPrune * depth (0 = off)
-int P_NullDepthDiv = 4;       // null-move reduction grows by depth / NullDepthDiv
+int P_NullDepthDiv = 3;       // null-move reduction grows by depth / NullDepthDiv
 int P_PruneDepth = 6;         // move-count / futility pruning of quiets up to this depth
-int P_RazorDepth = 3;         // razoring: drop to quiescence when abs(alpha) < 2000 and eval + RazorMargin * depth <= alpha
+int P_RazorDepth = 0;         // razoring: drop to quiescence when abs(alpha) < 2000 and eval + RazorMargin * depth <= alpha
 int P_RazorMargin = 511;
 int P_SmpSkip = 1;            // helper depth skipping: 0 = none, 1 = skip (d + id) % 3 == 0, 2 = skip blocks by thread
 int P_SmpDefer = 0;           // ABDADA-style deferral of moves other threads are searching, at depth >= SmpDefer (0 = off)
@@ -148,10 +148,10 @@ int P_ChanceFutPre = 20;      // ChanceFut is tried only when the node's static 
 int P_ChanceNW = 1;           // CV / mix at a null-window node: 1 = full-depth identity searched with a null window at the decision threshold
 int P_ChanceMixTT = 1;        // ChanceMix probes: 1 = an exact TT entry of sufficient depth replaces the probe search
 int P_ChanceMixTop = 1;       // ChanceMix: number of identities (most numerous first) searched at full depth
-int P_ChanceMixSkip = 0;      // ChanceMix with ChanceMixRho 0: 1 = no probe for the full-depth identity (its probe value cancels)
+int P_ChanceMixSkip = 1;      // ChanceMix with ChanceMixRho 0: 1 = no probe for the full-depth identity (its probe value cancels)
 int P_ChanceMixProbe = 1;     // ChanceMix probes: 1 = searched as PV nodes, 0 = with the node's own PV flag
 int P_ChanceMixDiv = 0;       // probes at depth - ChanceMix - depth / ChanceMixDiv (0 = no depth term)
-int P_ChanceMixPvR = 0;       // open-window (PV) mix nodes: probes at depth - ChanceMixPvR instead (0 = ChanceMix)
+int P_ChanceMixPvR = 3;       // open-window (PV) mix nodes: probes at depth - ChanceMixPvR instead (0 = ChanceMix)
 int P_ChanceMixLow = 0;       // ChanceMix probes: identities below this probability (%) are probed ChanceMixLowR plies
                               // shallower (0 = off; never the full-depth identities)
 int P_ChanceMixLowR = 1;      // ChanceMixLow reduction in plies (clamped at depth 0 = quiescence; 99 = always quiescence)
@@ -532,7 +532,16 @@ struct Worker {
         if (inSmallProbe) ++g_st.evSmall; else { ++g_st.evBig; }
         if (mixProbeDepth > 0) ++g_st.evProbe;
 #endif
-        return inSmallProbe ? nnue::evaluate_small(acc[ply], pos.stm) : nnue::evaluate(acc[ply], pos.stm);
+        return inSmallProbe ? nnue::evaluate_small(acc[ply], pos.stm) : Value(nnue::evaluate_base(acc[ply], pos.stm));
+    }
+    // The 80-ply damping, applied at the node that uses the value rather than where it was computed: the network
+    // damps its output by the no-capture count (hnn::damped_value), a count the transposition table's key does not
+    // hold, so the table keeps the value before the damping and one entry serves positions of any count.
+    // The small-net probe subtrees and the dual HNN net (not built here) evaluate a complete value already.
+    Value rule40(Value raw) const {
+        if (raw == VALUE_NONE) return raw;
+        if (!useNN || useHsm || inSmallProbe) return raw;
+        return nnue::value_at(raw, pos.noCapture);
     }
 
     void clear() {
@@ -693,7 +702,7 @@ Value Worker::child(Move m, Value alpha, Value beta, int depth, int ply, bool pv
             accOk[ply + 1] = 0;
         }
         p.do_move(mm, st);
-        const Value v = -corrected(eval_at(ply + 1));
+        const Value v = -corrected(rule40(eval_at(ply + 1)));
         p.undo_move(mm, st);
         return v;
     };
@@ -922,7 +931,7 @@ Value Worker::child(Move m, Value alpha, Value beta, int depth, int ply, bool pv
                     p.do_move(pm, st);
                     bump();
                     if (p.checkHist.back() != 0) ok = false;
-                    const Value sv = ok ? Value(-corrected(eval_at(ply + 1))) : VALUE_ZERO;
+                    const Value sv = ok ? Value(-corrected(rule40(eval_at(ply + 1)))) : VALUE_ZERO;
                     p.undo_move(pm, st);
                     if (i == 0) sRep = sv; else offS = jqm::fma(double(cnt[i]) / p.urnTotal[us], v2e(sv), offS);
                     // The remaining identities at their best cannot rescue the node either: stop early.
@@ -1035,7 +1044,7 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
     pvLen[ply] = 0;
     Position& p = pos;
     if (ply > selDepth) selDepth = ply;
-    if (ply >= MAX_PLY) return eval_at(ply);
+    if (ply >= MAX_PLY) return rule40(eval_at(ply));
     const bool inCheck = p.checkHist.back() != 0;
     // The only quiet moves of quiescence are check evasions, so a cycle inside it is one of mutual checks (a cannon
     // and its screen trading discovered checks with a cannon on the next file, say). Without this test such a cycle
@@ -1060,12 +1069,13 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
         }
     }
     const Value oldAlpha = alpha;
-    Value bestValue = -VALUE_INFINITE, standPat = VALUE_NONE, rawStand = VALUE_NONE;
+    Value bestValue = -VALUE_INFINITE, standPat = VALUE_NONE, rawStand = VALUE_NONE, baseStand = VALUE_NONE;
     if (!inCheck) {
-        rawStand = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        baseStand = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        rawStand = rule40(baseStand);
         standPat = corrected(rawStand);
         if (standPat >= beta) {
-            if (P_QsTT && !ttHit) TT.store(tte, tkey(), value_to_tt(standPat, ply), BOUND_LOWER, 0, MOVE_NONE, rawStand);
+            if (P_QsTT && !ttHit) TT.store(tte, tkey(), value_to_tt(standPat, ply), BOUND_LOWER, 0, MOVE_NONE, baseStand);
             return standPat;
         }
         if (standPat > alpha) alpha = standPat;
@@ -1128,7 +1138,7 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
     if (inCheck && legalCount == 0) return mated_in(ply);
     if (P_QsTT) {
         const Bound b = bestValue >= beta ? BOUND_LOWER : bestValue > oldAlpha ? BOUND_EXACT : BOUND_UPPER;
-        TT.store(tte, tkey(), value_to_tt(bestValue, ply), b, 0, P_QsTTMove ? bestMove : MOVE_NONE, rawStand);
+        TT.store(tte, tkey(), value_to_tt(bestValue, ply), b, 0, P_QsTTMove ? bestMove : MOVE_NONE, baseStand);
     }
     return bestValue;
 }
@@ -1146,7 +1156,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
     const bool root = ply == 0;
     if (ply > selDepth) selDepth = ply;
     if (!root) {
-        if (ply >= MAX_PLY) return inCheck ? VALUE_DRAW : eval_at(ply);
+        if (ply >= MAX_PLY) return inCheck ? VALUE_DRAW : rule40(eval_at(ply));
         const int rs = p.repetition_status();
         if (rs == 1) return VALUE_DRAW;
         if (rs == 2) return VALUE_KNOWN_WIN;
@@ -1173,10 +1183,11 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
         return ttValue;
     }
 
-    Value eval = VALUE_NONE, rawEval = VALUE_NONE;
+    Value eval = VALUE_NONE, rawEval = VALUE_NONE, baseEval = VALUE_NONE;
     staticEv[ply] = VALUE_NONE;
     if (!inCheck) {
-        rawEval = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        baseEval = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        rawEval = rule40(baseEval);
         eval = corrected(rawEval);
         staticEv[ply] = eval;
         if (ttValue != VALUE_NONE && std::abs(ttValue) < VALUE_KNOWN_WIN &&
@@ -1240,7 +1251,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
             if (v >= pcBeta && !G.stop) v = child(m, pcBeta - 1, pcBeta, depth - 4, ply, false, !cutNode, -1);
             if (G.stop) return VALUE_ZERO;
             if (v >= pcBeta) {
-                TT.store(tte, tkey(), value_to_tt(v, ply), BOUND_LOWER, depth - 3, m, rawEval);
+                TT.store(tte, tkey(), value_to_tt(v, ply), BOUND_LOWER, depth - 3, m, baseEval);
                 return v;
             }
         }
@@ -1455,7 +1466,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
         !(best != MOVE_NONE && p.board[to_sq(best)] != NO_PIECE) &&
         ((bestValue < staticEv[ply] && bestValue < beta) || (bestValue > staticEv[ply] && best != MOVE_NONE)))
         update_corr(rawEval, bestValue, depth);
-    if (!excl) TT.store(tte, tkey(), value_to_tt(bestValue, ply), b, depth, best, rawEval);
+    if (!excl) TT.store(tte, tkey(), value_to_tt(bestValue, ply), b, depth, best, baseEval);
     return bestValue;
 }
 
