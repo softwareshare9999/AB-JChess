@@ -69,9 +69,13 @@ jobs:
   # packaging. The job is therefore best effort: `package` does not wait for it, and a failed or
   # unacquired macOS job only annotates the run. When one release goes out without the macOS
   # binary, re-run this job from the Actions tab and it joins the artifacts of that run.
+  #
+  # `macos-latest` on purpose: the concrete labels resolve per account, and pinning `macos-14`
+  # here was rejected with "The configuration 'macos-14-arm64-us-default' is not supported",
+  # while `macos-latest` built the same script in 53 s on this repository.
   macos:
     name: macOS universal
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     continue-on-error: true
     steps:

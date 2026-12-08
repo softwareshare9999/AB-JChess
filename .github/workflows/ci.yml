@@ -76,9 +76,11 @@ jobs:
 
   macos:
     name: macOS universal (arm64 + x86_64)
-    # Pinned to a specific image so the job does not follow the macos-latest migration, and
-    # bounded so a queued job cannot sit for the 6 h default.
-    runs-on: macos-14
+    # `macos-latest` on purpose: concrete image labels resolve per account, and a pinned
+    # `macos-14` was rejected with "The configuration 'macos-14-arm64-us-default' is not
+    # supported" while `macos-latest` builds this script on this repository. The timeout bounds a
+    # runner that is slow to be handed out, well under the 6 h default.
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
