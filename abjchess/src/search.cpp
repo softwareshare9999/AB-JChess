@@ -1046,15 +1046,6 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
     if (ply > selDepth) selDepth = ply;
     if (ply >= MAX_PLY) return rule40(eval_at(ply));
     const bool inCheck = p.checkHist.back() != 0;
-    // The only quiet moves of quiescence are check evasions, so a cycle inside it is one of mutual checks (a cannon
-    // and its screen trading discovered checks with a cannon on the next file, say). Without this test such a cycle
-    // ran on to MAX_PLY.
-    if (inCheck && qply > 0) {
-        const int rs = p.repetition_status();
-        if (rs == 1) return VALUE_DRAW;
-        if (rs == 2) return VALUE_KNOWN_WIN;
-        if (rs == 3) return -VALUE_KNOWN_WIN;
-    }
     const Color us = p.stm;
     bool ttHit = false;
             TTSlot* tte = nullptr;
@@ -1106,20 +1097,15 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
         if (!p.legal(m)) continue;
         if (g_chaseRule == CHASE_RULE_SKYRULE && p.skyrule_forbids_legal_move(m)) continue;
         ++legalCount;
-        if (!inCheck) {
-            const int vv = piece_value(to_sq(m));
-            if (standPat + vv + P_DeltaMargin <= alpha) continue;
 #else
-        // out of check legalCount is unused, so the delta test may come before the legality test (and
-        // before the SkyRule filter, which needs a legal move and only drops moves: same set of searched moves)
-        if (!inCheck && standPat + piece_value(to_sq(m)) + P_DeltaMargin <= alpha) continue;
         if (!p.legal(m, lc)) continue;
         if (g_chaseRule == CHASE_RULE_SKYRULE && p.skyrule_forbids_legal_move(m)) continue;
         ++legalCount;
-        if (!inCheck) {
-            const int vv = piece_value(to_sq(m));
 #endif
+        if (!inCheck) {
             if (!p.is_dark_move(m)) TT.prefetch(p.key_after(m) ^ ttSalt);  // ahead of the exchange evaluation
+            const int vv = piece_value(to_sq(m));
+            if (standPat + vv + P_DeltaMargin <= alpha) continue;
             const int av = piece_value(from_sq(m));
             if (P_QsSee ? !see_ge(m, -P_QsSeeMargin) : (av > vv + P_BadCapMargin && p.attacked(~us, to_sq(m)))) continue;
             if (p.is_dark_move(m) && qply >= P_QsDarkPly) continue;
